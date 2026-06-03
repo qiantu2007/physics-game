@@ -1,0 +1,1121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>弹道大师 — 物理弹射游戏</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background: #1a1a2e;
+  display: flex; justify-content: center; align-items: center;
+  height: 100vh; font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  user-select: none; overflow: hidden;
+}
+#game-wrapper {
+  position: relative; width: 1000px; height: 650px;
+  border-radius: 16px; overflow: hidden;
+  box-shadow: 0 0 60px rgba(100,140,255,0.3), 0 0 120px rgba(0,0,0,0.5);
+}
+canvas { display: block; }
+#hud {
+  position: absolute; top: 0; left: 0; right: 0;
+  padding: 8px 20px; display: flex; justify-content: space-between; align-items: center;
+  background: linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0) 100%);
+  color: #fff; font-size: 15px; pointer-events: none; z-index: 10;
+}
+.hud-item { display: flex; align-items: center; gap: 6px; }
+.hud-item .icon { font-size: 20px; }
+.hud-item .val { font-weight: bold; color: #ffd700; }
+#panel {
+  position: absolute; right: 15px; top: 60px; bottom: 15px; width: 210px;
+  background: rgba(20,25,45,0.85); backdrop-filter: blur(12px);
+  border-radius: 14px; padding: 18px 16px; display: flex; flex-direction: column;
+  gap: 14px; color: #ccd; font-size: 13px; z-index: 10;
+  border: 1px solid rgba(255,255,255,0.12);
+}
+#panel label { font-weight: bold; color: #aab; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+#panel .val-display { float: right; color: #ffd700; font-weight: bold; font-size: 14px; }
+#panel input[type=range] {
+  -webkit-appearance: none; width: 100%; height: 6px; border-radius: 3px;
+  background: linear-gradient(90deg, #336, #66a); outline: none; margin-top: 4px;
+}
+#panel input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%;
+  background: #ffd700; cursor: pointer; box-shadow: 0 0 10px rgba(255,215,0,0.5);
+  border: 2px solid #fff;
+}
+#fire-btn {
+  width: 100%; padding: 12px; border: none; border-radius: 10px;
+  background: linear-gradient(135deg, #ff6b35, #f7c948); color: #1a1a2e;
+  font-size: 18px; font-weight: bold; cursor: pointer; letter-spacing: 2px;
+  box-shadow: 0 4px 15px rgba(255,107,53,0.4); transition: transform 0.1s;
+}
+#fire-btn:hover { transform: scale(1.03); }
+#fire-btn:active { transform: scale(0.96); }
+#fire-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+#wind-info { text-align: center; padding: 6px; border-radius: 8px; background: rgba(255,255,255,0.05); }
+#wind-info .wind-strength { font-size: 18px; font-weight: bold; color: #7bf; }
+#hint-box {
+  position: absolute; bottom: 20px; left: 20px; right: 250px;
+  padding: 8px 14px; border-radius: 8px; font-size: 13px; color: #ddd;
+  background: rgba(0,0,0,0.5); pointer-events: none; z-index: 10; text-align: center;
+}
+#overlay {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  justify-content: center; align-items: center; z-index: 20;
+  background: rgba(0,0,0,0.7); pointer-events: none; opacity: 0; transition: opacity 0.4s;
+}
+#overlay.active { opacity: 1; pointer-events: auto; }
+#overlay .card {
+  background: rgba(20,25,50,0.95); border-radius: 18px; padding: 30px 40px;
+  text-align: center; color: #fff; border: 1px solid rgba(255,255,255,0.15);
+  box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+}
+#overlay h2 { font-size: 28px; margin-bottom: 8px; }
+#overlay .stars { font-size: 42px; margin: 10px 0; }
+#overlay .score-text { font-size: 16px; color: #ffd700; margin: 6px 0; }
+#overlay button {
+  margin: 10px 6px 0; padding: 10px 28px; border: none; border-radius: 10px;
+  font-size: 16px; font-weight: bold; cursor: pointer; letter-spacing: 1px;
+}
+#overlay .btn-next { background: linear-gradient(135deg, #4a9, #2c8); color: #fff; }
+#overlay .btn-retry { background: linear-gradient(135deg, #f7c948, #f93); color: #1a1a2e; }
+#overlay .btn-start { background: linear-gradient(135deg, #66f, #39f); color: #fff; font-size: 20px; padding: 14px 40px; }
+</style>
+</head>
+<body>
+<div id="game-wrapper">
+  <canvas id="gc"></canvas>
+  <div id="hud">
+    <div class="hud-item"><span class="icon">🎯</span> 得分:<span class="val" id="hud-score">0</span></div>
+    <div class="hud-item"><span class="icon">🏆</span> 关卡:<span class="val" id="hud-level">1</span></div>
+    <div class="hud-item"><span class="icon">💣</span> 剩余:<span class="val" id="hud-shots">5</span></div>
+    <div class="hud-item"><span class="icon">⭐</span> 星星:<span class="val" id="hud-stars">0</span>/24</div>
+  </div>
+  <div id="panel">
+    <div>
+      <label>发射角度 <span class="val-display" id="angle-val">45°</span></label>
+      <input type="range" id="angle-slider" min="10" max="80" value="45" step="1">
+    </div>
+    <div>
+      <label>发射力度 <span class="val-display" id="power-val">70%</span></label>
+      <input type="range" id="power-slider" min="30" max="100" value="70" step="1">
+    </div>
+    <button id="fire-btn" autocomplete="off">🚀 发 射</button>
+    <div id="wind-info">
+      <div style="font-size:11px;color:#888;">当前风力</div>
+      <div class="wind-strength" id="wind-text">无风</div>
+    </div>
+    <div style="margin-top:auto;font-size:10px;color:#556;text-align:center;">
+      ← → 微调角度 | ↑ ↓ 微调力度 | 空格发射
+    </div>
+  </div>
+  <div id="hint-box"></div>
+  <div id="overlay"><div class="card"></div></div>
+</div>
+
+<script>
+// ==================== 核心配置 ====================
+const GRAVITY = 350;
+const CANNON_X = 95;
+const GROUND_Y = 520;
+const CANNON_BASE_Y = GROUND_Y;
+const CANNON_HEIGHT = 42;
+const LAUNCH_Y = CANNON_BASE_Y - CANNON_HEIGHT;
+const PHYSICS_DT = 1 / 240;
+const DRAG_COEFF = 0.35;
+const MAX_TRAIL = 600;
+
+// ==================== 关卡定义 ====================
+const LEVELS = [
+  {
+    name: "第一关 · 初识弹道", shots: 999,
+    targets: [{ x: 500, y: GROUND_Y - 28, r: 30 }],
+    wind: 0, drag: false, obstacles: [],
+    hint: "调整发射角度和力度命中目标。试试 45° 角，中等力度~"
+  },
+  {
+    name: "第二关 · 高处的目标", shots: 999,
+    targets: [{ x: 620, y: 370, r: 28 }],
+    wind: 0, drag: false, obstacles: [],
+    hint: "目标在高台上！上抛需要更大的角度或力度。想想为什么 45° 不再是最优解？"
+  },
+  {
+    name: "第三关 · 逆风而行", shots: 999,
+    targets: [{ x: 550, y: GROUND_Y - 28, r: 28 }],
+    wind: -55, drag: false, obstacles: [],
+    hint: "逆风会推回炮弹！提高力度或降低角度来对抗风力。观察风向标~"
+  },
+  {
+    name: "第四关 · 翻越障碍", shots: 999,
+    targets: [{ x: 700, y: GROUND_Y - 28, r: 28 }],
+    wind: 0, drag: false,
+    obstacles: [{ x: 400, w: 18, topY: 280, botY: GROUND_Y }],
+    hint: "前方有一堵墙！炮弹碰到墙壁会炸毁。抛物线需要翻过它~"
+  },
+  {
+    name: "第五关 · 双目标挑战", shots: 3,
+    targets: [
+      { x: 420, y: GROUND_Y - 28, r: 24 },
+      { x: 720, y: 380, r: 24 }
+    ],
+    wind: 15, drag: false, obstacles: [],
+    hint: "两个目标，只有 3 发炮弹！精确计算每条弹道。顺风帮远目标，近目标省点力~"
+  },
+  {
+    name: "第六关 · 精准打击", shots: 3,
+    targets: [{ x: 600, y: 430, r: 15 }],
+    wind: -25, drag: false, obstacles: [],
+    hint: "小目标！半径只有一半。调准角度，每次微调 1° 来找最优解。"
+  },
+  {
+    name: "第七关 · 空气阻力", shots: 999,
+    targets: [{ x: 520, y: GROUND_Y - 28, r: 28 }],
+    wind: 0, drag: true, obstacles: [],
+    hint: "空气阻力让炮弹飞不远！同样的角度和力度，射程会缩短。提升力度来补偿~"
+  },
+  {
+    name: "第八关 · 终极挑战", shots: 4,
+    targets: [{ x: 540, y: 370, r: 22 }],
+    wind: -22, drag: true,
+    obstacles: [{ x: 380, w: 18, topY: 320, botY: GROUND_Y }],
+    hint: "逆风 + 高墙 + 空气阻力 + 高台目标。综合运用所有技巧。角度太低会撞墙，太高会被风吹回来——找到平衡！"
+  }
+];
+
+// ==================== 关卡可通关性验证 ====================
+function simulateShot(angle, power, wind, drag, obstacles, maxSteps = 6000) {
+  const rad = deg2rad(angle);
+  const speed = lerp(200, 550, power / 100);
+  let x = CANNON_X, y = LAUNCH_Y;
+  let vx = Math.cos(rad) * speed;
+  let vy = -Math.sin(rad) * speed;
+  let minDistToTarget = Infinity;
+  let hitTarget = false;
+  let hitObstacle = false;
+
+  for (let step = 0; step < maxSteps; step++) {
+    let ax = wind;
+    let ay = GRAVITY;
+    if (drag) {
+      const spd = Math.hypot(vx, vy);
+      ax -= DRAG_COEFF * vx * spd * 0.002;
+      ay -= DRAG_COEFF * vy * spd * 0.002;
+    }
+    vx += ax * PHYSICS_DT;
+    vy += ay * PHYSICS_DT;
+    x += vx * PHYSICS_DT;
+    y += vy * PHYSICS_DT;
+
+    // Obstacle collision
+    for (const obs of obstacles) {
+      if (x >= obs.x - obs.w / 2 && x <= obs.x + obs.w / 2 && y >= obs.topY) {
+        hitObstacle = true;
+        break;
+      }
+    }
+    if (hitObstacle) break;
+
+    // Out of bounds
+    if (x < -30 || x > W + 30 || y < -20) break;
+    // Hit ground
+    if (y >= GROUND_Y) break;
+  }
+
+  return { finalX: x, finalY: Math.min(y, GROUND_Y), hitObstacle };
+}
+
+function distanceToTarget(trajX, trajY, target) {
+  return Math.hypot(trajX - target.x, trajY - (target.y - target.r));
+}
+
+function verifyShotHitsTarget(angle, power, level, target) {
+  const rad = deg2rad(angle);
+  const speed = lerp(200, 550, power / 100);
+  let x = CANNON_X, y = LAUNCH_Y;
+  let vx = Math.cos(rad) * speed;
+  let vy = -Math.sin(rad) * speed;
+  let minDist = Infinity;
+
+  for (let step = 0; step < 6000; step++) {
+    let ax = level.wind;
+    let ay = GRAVITY;
+    if (level.drag) {
+      const spd = Math.hypot(vx, vy);
+      ax -= DRAG_COEFF * vx * spd * 0.002;
+      ay -= DRAG_COEFF * vy * spd * 0.002;
+    }
+    vx += ax * PHYSICS_DT;
+    vy += ay * PHYSICS_DT;
+    x += vx * PHYSICS_DT;
+    y += vy * PHYSICS_DT;
+
+    const d = distanceToTarget(x, y, target);
+    if (d < minDist) minDist = d;
+    if (d <= target.r) return { hit: true, minDist: d, finalX: x, finalY: y };
+
+    // Obstacle collision
+    for (const obs of level.obstacles) {
+      if (x >= obs.x - obs.w / 2 && x <= obs.x + obs.w / 2 && y >= obs.topY) {
+        return { hit: false, minDist, hitObstacle: true, finalX: x, finalY: y };
+      }
+    }
+    if (x < -30 || x > W + 30 || y < -20) break;
+    if (y >= GROUND_Y) break;
+  }
+  return { hit: false, minDist, finalX: x, finalY: Math.min(y, GROUND_Y) };
+}
+
+function verifyLevel(levelIdx, verbose = true) {
+  const lv = LEVELS[levelIdx];
+  const results = [];
+
+  for (let ti = 0; ti < lv.targets.length; ti++) {
+    const target = lv.targets[ti];
+    let best = { angle: 0, power: 0, minDist: Infinity, hit: false };
+
+    // Coarse search
+    for (let angle = 10; angle <= 80; angle += 2) {
+      for (let power = 30; power <= 100; power += 2) {
+        const r = verifyShotHitsTarget(angle, power, lv, target);
+        if (r.minDist < best.minDist || (r.hit && !best.hit)) {
+          best = { angle, power, minDist: r.minDist, hit: r.hit, finalX: r.finalX, finalY: r.finalY };
+        }
+      }
+    }
+
+    // Fine search around best if close but not hit
+    if (!best.hit && best.minDist < 300) {
+      for (let angle = Math.max(10, best.angle - 4); angle <= Math.min(80, best.angle + 4); angle += 0.5) {
+        for (let power = Math.max(30, best.power - 4); power <= Math.min(100, best.power + 4); power += 0.5) {
+          const r = verifyShotHitsTarget(angle, power, lv, target);
+          if (r.hit) { best = { angle, power, minDist: r.minDist, hit: true, finalX: r.finalX, finalY: r.finalY }; break; }
+          if (r.minDist < best.minDist) {
+            best = { angle, power, minDist: r.minDist, hit: r.hit, finalX: r.finalX, finalY: r.finalY };
+          }
+        }
+        if (best.hit) break;
+      }
+    }
+
+    results.push({ targetIdx: ti, target, ...best });
+  }
+
+  if (verbose) {
+    const allHit = results.every(r => r.hit);
+    const icon = allHit ? '✅' : '❌';
+    console.log(`${icon} 关卡 ${levelIdx + 1}: ${lv.name}`);
+    for (const r of results) {
+      const hitIcon = r.hit ? '✅' : '❌';
+      console.log(`  目标 ${r.targetIdx + 1}: ${hitIcon} 最近距离=${r.minDist.toFixed(1)}px ` +
+        `(阈值=${r.target.r}px) 最佳角度=${r.best.angle}° 力度=${r.best.power}% ` +
+        `落点=(${r.best.finalX?.toFixed(0)},${r.best.finalY?.toFixed(0)})`);
+    }
+  }
+
+  return results;
+}
+
+function verifyAllLevels() {
+  console.log('=== 关卡可通关性验证 ===');
+  console.log(`物理参数: 重力=${GRAVITY}px/s² 速度范围=200-550px/s 角度范围=10°-80°`);
+  let allPassed = true;
+  for (let i = 0; i < LEVELS.length; i++) {
+    const results = verifyLevel(i, true);
+    if (!results.every(r => r.hit)) allPassed = false;
+  }
+  if (allPassed) {
+    console.log('✅ 所有关卡均可通关！');
+  } else {
+    console.log('❌ 存在无法通关的关卡！需要调整参数。');
+  }
+  return allPassed;
+}
+
+// ==================== 游戏状态 ====================
+const canvas = document.getElementById('gc');
+const ctx = canvas.getContext('2d');
+const W = canvas.width = 1000;
+const H = canvas.height = 650;
+
+let state = {
+  levelIdx: 0,
+  totalScore: 0,
+  starsCollected: [],
+  shotsUsed: 0,
+  angle: 45,
+  power: 70,
+  projectile: null,
+  particles: [],
+  trail: [],
+  targetsRemaining: [],
+  obstacles: [],
+  wind: 0,
+  drag: false,
+  isFlying: false,
+  levelDone: false,
+  levelFailed: false,
+  shotsAllowed: 5,
+  levelScore: 0,
+  hitTargets: [],
+  floatingTexts: [],
+  cloudOffsets: [0, 200, 450, 700],
+  groundBumps: [],
+};
+
+// DOM
+const hudScore = document.getElementById('hud-score');
+const hudLevel = document.getElementById('hud-level');
+const hudShots = document.getElementById('hud-shots');
+const hudStars = document.getElementById('hud-stars');
+const angleVal = document.getElementById('angle-val');
+const powerVal = document.getElementById('power-val');
+const angleSlider = document.getElementById('angle-slider');
+const powerSlider = document.getElementById('power-slider');
+const fireBtn = document.getElementById('fire-btn');
+const windText = document.getElementById('wind-text');
+const hintBox = document.getElementById('hint-box');
+const overlay = document.getElementById('overlay');
+const overlayCard = overlay.querySelector('.card');
+
+// ==================== 工具函数 ====================
+function rand(min, max) { return min + Math.random() * (max - min); }
+function randInt(min, max) { return Math.floor(rand(min, max + 1)); }
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function deg2rad(d) { return d * Math.PI / 180; }
+
+// ==================== 粒子系统 ====================
+function spawnParticles(x, y, color, count, spread, life) {
+  for (let i = 0; i < count; i++) {
+    const a = rand(0, Math.PI * 2);
+    const s = rand(spread * 0.4, spread);
+    state.particles.push({
+      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+      life: rand(life * 0.5, life), maxLife: life,
+      color, size: rand(2, 5),
+    });
+  }
+}
+
+function updateParticles(dt) {
+  for (const p of state.particles) {
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += GRAVITY * 0.4 * dt;
+    p.life -= dt;
+  }
+  state.particles = state.particles.filter(p => p.life > 0);
+}
+
+function drawParticles(ctx) {
+  for (const p of state.particles) {
+    const alpha = p.life / p.maxLife;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function spawnFloatingText(x, y, text, color) {
+  state.floatingTexts.push({ x, y, text, color, life: 1.5, maxLife: 1.5 });
+}
+
+function updateFloatingTexts(dt) {
+  for (const ft of state.floatingTexts) {
+    ft.y -= 40 * dt;
+    ft.life -= dt;
+  }
+  state.floatingTexts = state.floatingTexts.filter(ft => ft.life > 0);
+}
+
+function drawFloatingTexts(ctx) {
+  for (const ft of state.floatingTexts) {
+    const alpha = clamp(ft.life / ft.maxLife, 0, 1);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = ft.color;
+    ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(ft.text, ft.x, ft.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ==================== 物理模拟 ====================
+function createProjectile() {
+  const rad = deg2rad(state.angle);
+  const speed = lerp(200, 550, state.power / 100);
+  return {
+    x: CANNON_X,
+    y: LAUNCH_Y,
+    vx: Math.cos(rad) * speed,
+    vy: -Math.sin(rad) * speed,
+    alive: true,
+  };
+}
+
+function simulateStep(p, dt) {
+  if (!p.alive) return;
+  let ax = state.wind;
+  let ay = GRAVITY;
+  if (state.drag) {
+    const speed = Math.hypot(p.vx, p.vy);
+    ax -= DRAG_COEFF * p.vx * speed * 0.002;
+    ay -= DRAG_COEFF * p.vy * speed * 0.002;
+  }
+  p.vx += ax * dt;
+  p.vy += ay * dt;
+  p.x += p.vx * dt;
+  p.y += p.vy * dt;
+}
+
+function checkCollisions(p) {
+  // Ground
+  if (p.y >= GROUND_Y) {
+    p.y = GROUND_Y;
+    p.alive = false;
+    return { type: 'ground', pos: { x: p.x, y: GROUND_Y } };
+  }
+  // Ceiling
+  if (p.y < -20) { p.alive = false; return { type: 'ceiling' }; }
+  // Side bounds
+  if (p.x < -30 || p.x > W + 30) { p.alive = false; return { type: 'out' }; }
+  // Obstacles
+  for (const obs of state.obstacles) {
+    if (p.x >= obs.x - obs.w / 2 && p.x <= obs.x + obs.w / 2 && p.y >= obs.topY) {
+      p.alive = false;
+      return { type: 'obstacle', pos: { x: p.x, y: clamp(p.y, obs.topY, GROUND_Y) } };
+    }
+  }
+  // Targets
+  for (let i = 0; i < state.targetsRemaining.length; i++) {
+    const t = state.targetsRemaining[i];
+    if (dist(p, { x: t.x, y: t.y - t.r }) <= t.r) {
+      p.alive = false;
+      state.hitTargets.push({ ...t, idx: i, hitX: p.x, hitY: p.y });
+      state.targetsRemaining.splice(i, 1);
+      return { type: 'target', target: t };
+    }
+  }
+  return null;
+}
+
+// ==================== 渲染 ====================
+function drawSky() {
+  const grad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+  if (state.drag || state.levelIdx >= 6) {
+    grad.addColorStop(0, '#1a2a4a');
+    grad.addColorStop(0.5, '#2d4a6f');
+    grad.addColorStop(1, '#4a7a9f');
+  } else {
+    grad.addColorStop(0, '#4a90d9');
+    grad.addColorStop(0.5, '#87ceeb');
+    grad.addColorStop(1, '#c5e8f7');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, GROUND_Y);
+}
+
+function drawClouds() {
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  for (let i = 0; i < state.cloudOffsets.length; i++) {
+    let cx = state.cloudOffsets[i];
+    const cy = 60 + i * 55;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+    ctx.arc(cx + 25, cy - 8, 18, 0, Math.PI * 2);
+    ctx.arc(cx + 48, cy, 20, 0, Math.PI * 2);
+    ctx.arc(cx + 22, cy + 6, 24, 0, Math.PI * 2);
+    ctx.fill();
+    state.cloudOffsets[i] += 0.12 + i * 0.03;
+    if (state.cloudOffsets[i] > W + 80) state.cloudOffsets[i] = -120;
+  }
+}
+
+function drawGround() {
+  // Dirt layer
+  ctx.fillStyle = '#8B6914';
+  ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+  // Grass strip
+  ctx.fillStyle = '#5a9a3f';
+  ctx.fillRect(0, GROUND_Y - 4, W, 8);
+  // Grass blades
+  ctx.strokeStyle = '#4a8a2f';
+  ctx.lineWidth = 1.5;
+  for (let x = 0; x < W; x += 6) {
+    const h = 4 + Math.sin(x * 0.3 + state.cloudOffsets[0] * 0.02) * 2;
+    ctx.beginPath();
+    ctx.moveTo(x, GROUND_Y - 4);
+    ctx.lineTo(x + 2, GROUND_Y - 4 - h);
+    ctx.stroke();
+  }
+}
+
+function drawCannon() {
+  const rad = deg2rad(state.angle);
+  const len = 55;
+  const tipX = CANNON_X + Math.cos(rad) * len;
+  const tipY = LAUNCH_Y - Math.sin(rad) * len;
+  const bw = 11;
+
+  // Wheel
+  ctx.fillStyle = '#3a3020';
+  ctx.beginPath();
+  ctx.arc(CANNON_X, CANNON_BASE_Y + 4, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#5a4a2a';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#6a5a3a';
+  ctx.beginPath();
+  ctx.arc(CANNON_X, CANNON_BASE_Y + 4, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Barrel
+  const perpX = -Math.sin(rad);
+  const perpY = -Math.cos(rad);
+  ctx.fillStyle = '#4a4a4a';
+  ctx.beginPath();
+  ctx.moveTo(CANNON_X + perpX * bw, LAUNCH_Y + perpY * bw);
+  ctx.lineTo(tipX + perpX * (bw - 3), tipY + perpY * (bw - 3));
+  ctx.lineTo(tipX - perpX * (bw - 3), tipY - perpY * (bw - 3));
+  ctx.lineTo(CANNON_X - perpX * bw, LAUNCH_Y - perpY * bw);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#666';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Barrel highlight
+  ctx.fillStyle = '#5a5a5a';
+  ctx.beginPath();
+  ctx.moveTo(CANNON_X + perpX * bw * 0.5, LAUNCH_Y + perpY * bw * 0.5);
+  ctx.lineTo(tipX + perpX * (bw - 3) * 0.5, tipY + perpY * (bw - 3) * 0.5);
+  ctx.lineTo(tipX, tipY);
+  ctx.lineTo(CANNON_X, LAUNCH_Y);
+  ctx.closePath();
+  ctx.fill();
+
+  // Base
+  ctx.fillStyle = '#5a4a30';
+  ctx.fillRect(CANNON_X - 16, CANNON_BASE_Y - 8, 32, 20);
+  ctx.fillStyle = '#7a6a4a';
+  ctx.beginPath();
+  ctx.arc(CANNON_X, CANNON_BASE_Y - 8, 8, Math.PI, 0);
+  ctx.fill();
+}
+
+function drawTarget(t, isHit) {
+  const cx = t.x, cy = t.y - t.r;
+  // Pole
+  ctx.fillStyle = '#888';
+  ctx.fillRect(t.x - 2.5, cy + t.r, 5, GROUND_Y - cy - t.r);
+  // Base plate if elevated
+  if (cy + t.r < GROUND_Y - 2) {
+    ctx.fillStyle = '#5a4a30';
+    ctx.fillRect(t.x - 16, GROUND_Y - 5, 32, 6);
+  }
+  // Target body
+  const grad = ctx.createRadialGradient(cx - 3, cy - 3, t.r * 0.1, cx, cy, t.r);
+  if (isHit) {
+    grad.addColorStop(0, '#ff0');
+    grad.addColorStop(1, '#f60');
+  } else {
+    grad.addColorStop(0, '#f44');
+    grad.addColorStop(0.7, '#c22');
+    grad.addColorStop(1, '#811');
+  }
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, t.r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // Rings
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, t.r * 0.6, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, t.r * 0.25, 0, Math.PI * 2);
+  ctx.stroke();
+  // Center dot
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawObstacles() {
+  for (const obs of state.obstacles) {
+    const h = GROUND_Y - obs.topY;
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(obs.x - obs.w / 2 + 4, obs.topY + 4, obs.w, h);
+    // Wall
+    const grad = ctx.createLinearGradient(obs.x - obs.w / 2, 0, obs.x + obs.w / 2, 0);
+    grad.addColorStop(0, '#7a6a4a');
+    grad.addColorStop(0.3, '#9a8a6a');
+    grad.addColorStop(0.7, '#8a7a5a');
+    grad.addColorStop(1, '#5a4a2a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(obs.x - obs.w / 2, obs.topY, obs.w, h);
+    // Brick lines
+    ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+    ctx.lineWidth = 1;
+    for (let y = obs.topY + 6; y < GROUND_Y; y += 12) {
+      ctx.beginPath();
+      ctx.moveTo(obs.x - obs.w / 2, y);
+      ctx.lineTo(obs.x + obs.w / 2, y);
+      ctx.stroke();
+      const off = (Math.floor((y - obs.topY) / 12) % 2) * 8;
+      ctx.beginPath();
+      ctx.moveTo(obs.x - obs.w / 2 + off, y);
+      ctx.lineTo(obs.x - obs.w / 2 + off, y + 12);
+      ctx.stroke();
+    }
+    // Top edge
+    ctx.fillStyle = '#9a8a6a';
+    ctx.fillRect(obs.x - obs.w / 2 - 2, obs.topY - 3, obs.w + 4, 6);
+  }
+}
+
+function drawTrail() {
+  if (state.trail.length < 2) return;
+  for (let i = 1; i < state.trail.length; i++) {
+    const t = i / state.trail.length;
+    ctx.globalAlpha = t * 0.6;
+    ctx.strokeStyle = t < 0.5 ? '#ffd700' : '#ff6b35';
+    ctx.lineWidth = 2.5 * t + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(state.trail[i - 1].x, state.trail[i - 1].y);
+    ctx.lineTo(state.trail[i].x, state.trail[i].y);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawProjectile() {
+  if (!state.projectile || !state.projectile.alive) return;
+  const p = state.projectile;
+  // Glow
+  ctx.shadowColor = '#ffd700';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = '#222';
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  // Body
+  const grad = ctx.createRadialGradient(p.x - 2, p.y - 2, 1, p.x, p.y, 7);
+  grad.addColorStop(0, '#ffd700');
+  grad.addColorStop(0.5, '#f80');
+  grad.addColorStop(1, '#830');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+function drawAimPreview() {
+  if (state.isFlying || state.levelDone) return;
+  const rad = deg2rad(state.angle);
+  const len = 70;
+  const endX = CANNON_X + Math.cos(rad) * len;
+  const endY = LAUNCH_Y - Math.sin(rad) * len;
+  ctx.setLineDash([6, 8]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(CANNON_X, LAUNCH_Y);
+  ctx.lineTo(endX, endY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // Small arrowhead
+  const ax = endX, ay = endY;
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.beginPath();
+  ctx.moveTo(ax, ay);
+  ctx.lineTo(ax - 8 * Math.cos(rad - 0.6), ay + 8 * Math.sin(rad - 0.6));
+  ctx.lineTo(ax - 8 * Math.cos(rad + 0.6), ay + 8 * Math.sin(rad + 0.6));
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawWindIndicator() {
+  if (Math.abs(state.wind) < 2) return;
+  const cx = W / 2;
+  const cy = 35;
+  const strength = clamp(Math.abs(state.wind) / 80, 0.15, 1);
+  const arrowCount = Math.ceil(strength * 5);
+  const dir = state.wind > 0 ? 1 : -1;
+  const arrowLen = 18 * strength + 8;
+  ctx.globalAlpha = 0.6;
+  for (let i = 0; i < arrowCount; i++) {
+    const ax = cx + (i - (arrowCount - 1) / 2) * 35 * dir;
+    const ay = cy + (i % 2) * 10;
+    ctx.strokeStyle = state.wind > 0 ? '#f93' : '#6bf';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(ax + arrowLen * dir, ay);
+    ctx.stroke();
+    // Arrowhead
+    ctx.fillStyle = state.wind > 0 ? '#f93' : '#6bf';
+    ctx.beginPath();
+    ctx.moveTo(ax + arrowLen * dir, ay);
+    ctx.lineTo(ax + (arrowLen - 6) * dir, ay - 4);
+    ctx.lineTo(ax + (arrowLen - 6) * dir, ay + 4);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawShotsIndicator() {
+  const sx = CANNON_X - 10;
+  const sy = CANNON_BASE_Y + 35;
+  const remaining = state.shotsAllowed - state.shotsUsed;
+  const displayShots = Math.min(state.shotsAllowed, 10);
+  for (let i = 0; i < displayShots; i++) {
+    ctx.fillStyle = i < remaining ? '#ffd700' : '#555';
+    ctx.beginPath();
+    ctx.arc(sx + i * 16, sy, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (state.shotsAllowed > 10) {
+    ctx.fillStyle = '#aaa';
+    ctx.font = '11px "Microsoft YaHei", sans-serif';
+    ctx.fillText(`×${state.shotsAllowed}`, sx + displayShots * 16 + 6, sy + 4);
+  }
+}
+
+// ==================== 游戏逻辑 ====================
+function loadLevel(idx) {
+  const lv = LEVELS[idx];
+  state.levelIdx = idx;
+  state.shotsUsed = 0;
+  state.shotsAllowed = lv.shots;
+  state.angle = 45;
+  state.power = 70;
+  state.wind = lv.wind;
+  state.drag = lv.drag;
+  state.projectile = null;
+  state.particles = [];
+  state.trail = [];
+  state.isFlying = false;
+  state.levelDone = false;
+  state.levelFailed = false;
+  state.levelScore = 0;
+  state.hitTargets = [];
+  state.floatingTexts = [];
+  state.targetsRemaining = lv.targets.map(t => ({ ...t }));
+  state.obstacles = lv.obstacles.map(o => ({ ...o }));
+
+  angleSlider.value = 45;
+  powerSlider.value = 70;
+  angleVal.textContent = '45°';
+  powerVal.textContent = '70%';
+  updateWindText();
+  updateHUD();
+  updateHint();
+
+  fireBtn.disabled = false;
+  fireBtn.textContent = '🚀 发 射';
+  hideOverlay();
+}
+
+function updateWindText() {
+  const w = state.wind;
+  if (Math.abs(w) < 3) windText.textContent = '无风 🌙';
+  else if (w > 0) {
+    const s = w < 30 ? '微风' : w < 60 ? '中等' : '强风';
+    windText.textContent = `→ ${s}`;
+    windText.style.color = '#f93';
+  } else {
+    const s = Math.abs(w) < 30 ? '微风' : Math.abs(w) < 60 ? '中等' : '强风';
+    windText.textContent = `← ${s}`;
+    windText.style.color = '#6bf';
+  }
+}
+
+function updateHint() {
+  hintBox.textContent = state.levelDone ? '' : (`💡 ${LEVELS[state.levelIdx].hint}`);
+}
+
+function updateHUD() {
+  hudScore.textContent = state.totalScore;
+  hudLevel.textContent = state.levelIdx + 1;
+  const rem = state.shotsAllowed - state.shotsUsed;
+  hudShots.textContent = state.shotsAllowed > 99 ? '∞' : rem;
+  const totalStars = state.starsCollected.reduce((a, b) => a + b, 0);
+  hudStars.textContent = `${totalStars}/24`;
+}
+
+function showOverlay(html) {
+  overlayCard.innerHTML = html;
+  overlay.classList.add('active');
+}
+
+function hideOverlay() {
+  overlay.classList.remove('active');
+}
+
+function calcScore(accuracyDist, targetR) {
+  const hitBonus = 1000;
+  const accuracyRatio = 1 - clamp(accuracyDist / targetR, 0, 1);
+  const accuracyBonus = Math.floor(accuracyRatio * 500);
+  const efficiencyBonus = Math.floor((1 - state.power / 100) * 500);
+  return hitBonus + accuracyBonus + efficiencyBonus;
+}
+
+function calcStars(score) {
+  if (score >= 2400) return 3;
+  if (score >= 1600) return 2;
+  if (score >= 800) return 1;
+  return 0;
+}
+
+function fire() {
+  if (state.isFlying || state.levelDone || state.levelFailed) return;
+  state.shotsUsed++;
+  state.projectile = createProjectile();
+  state.trail = [{ x: state.projectile.x, y: state.projectile.y }];
+  state.isFlying = true;
+  fireBtn.disabled = true;
+  fireBtn.textContent = '⏳ 飞行中...';
+  updateHUD();
+}
+
+function onProjectileHit(result) {
+  let scoreGained = 0;
+  if (result.type === 'target') {
+    const t = result.target;
+    const dx = state.projectile.x - t.x;
+    const dy = state.projectile.y - (t.y - t.r);
+    const d = Math.hypot(dx, dy);
+    scoreGained = calcScore(d, t.r);
+    state.levelScore += scoreGained;
+    state.totalScore += scoreGained;
+    spawnFloatingText(t.x, t.y - t.r - 15, `+${scoreGained}`, '#ffd700');
+    spawnParticles(state.projectile.x, state.projectile.y, '#ffd700', 35, 200, 0.9);
+    spawnParticles(state.projectile.x, state.projectile.y, '#f80', 20, 120, 0.6);
+    spawnParticles(state.projectile.x, state.projectile.y, '#fff', 10, 80, 0.4);
+  } else if (result.type === 'ground') {
+    spawnParticles(result.pos.x, result.pos.y, '#8B6914', 15, 60, 0.5);
+  } else if (result.type === 'obstacle') {
+    spawnParticles(result.pos.x, result.pos.y, '#aaa', 20, 100, 0.7);
+  }
+
+  state.projectile.alive = false;
+
+  // Check win/lose
+  setTimeout(() => {
+    state.projectile = null;
+    state.trail = [];
+    if (state.targetsRemaining.length === 0) {
+      // Win! Add remaining-shots bonus (capped at 5 effective shots)
+      const shotsLeft = state.shotsAllowed - state.shotsUsed;
+      const shotBonus = Math.min(shotsLeft, 5) * 300;
+      state.levelScore += shotBonus;
+      state.totalScore += shotBonus;
+      state.levelDone = true;
+      const stars = calcStars(state.levelScore);
+      if (state.starsCollected.length <= state.levelIdx) {
+        state.starsCollected.push(stars);
+      } else {
+        state.starsCollected[state.levelIdx] = Math.max(state.starsCollected[state.levelIdx], stars);
+      }
+      updateHUD();
+      const starStr = ['', '⭐', '⭐⭐', '⭐⭐⭐'][stars];
+      const nextBtn = state.levelIdx < LEVELS.length - 1
+        ? `<button class="btn-next" onclick="nextLevel()">▶ 下一关</button>`
+        : `<div style="color:#ffd700;margin:10px 0;font-size:18px;">🎉 全部通关！你是弹道大师！</div>`;
+      showOverlay(`
+        <h2>🎯 目标全部命中！</h2>
+        <div class="stars">${starStr}</div>
+        <div class="score-text">本关得分: ${state.levelScore} 分 | 总得分: ${state.totalScore}</div>
+        <div style="font-size:12px;color:#888;">命中 +${state.levelScore - shotBonus} | 剩余弹药 +${shotBonus}</div>
+        ${nextBtn}
+        <button class="btn-retry" onclick="retryLevel()">🔄 重试</button>
+      `);
+      hintBox.textContent = '';
+    } else if (state.shotsUsed >= state.shotsAllowed && state.targetsRemaining.length > 0) {
+      // Ran out of shots
+      state.levelDone = true;
+      state.levelFailed = true;
+      const stars = calcStars(state.levelScore);
+      if (state.starsCollected.length <= state.levelIdx) {
+        state.starsCollected.push(stars);
+      } else {
+        state.starsCollected[state.levelIdx] = Math.max(state.starsCollected[state.levelIdx], stars);
+      }
+      updateHUD();
+      showOverlay(`
+        <h2>😞 弹药耗尽</h2>
+        <div class="stars">${state.levelScore > 0 ? '💔' : ''}</div>
+        <div class="score-text">本关得分: ${state.levelScore} | 还有 ${state.targetsRemaining.length} 个目标未命中</div>
+        <button class="btn-retry" onclick="retryLevel()">🔄 重新挑战</button>
+      `);
+      hintBox.textContent = '';
+    } else {
+      // Still going
+      state.isFlying = false;
+      fireBtn.disabled = false;
+      fireBtn.textContent = '🚀 发 射';
+      updateHUD();
+      updateHint();
+    }
+  }, 300);
+}
+
+function nextLevel() {
+  if (state.levelIdx < LEVELS.length - 1) {
+    loadLevel(state.levelIdx + 1);
+  }
+}
+
+function retryLevel() {
+  // Reload the level fresh; totalScore and starsCollected are preserved
+  // (player can only improve their score by replaying)
+  loadLevel(state.levelIdx);
+}
+
+// ==================== 主循环 ====================
+function render() {
+  ctx.clearRect(0, 0, W, H);
+  drawSky();
+  drawClouds();
+  drawWindIndicator();
+  drawObstacles();
+  drawGround();
+  drawCannon();
+  // Draw all targets
+  const allTargets = [...state.targetsRemaining];
+  for (const ht of state.hitTargets) {
+    allTargets.push(ht);
+  }
+  for (const t of allTargets) {
+    const isHit = state.hitTargets.some(ht => ht.x === t.x && ht.y === t.y);
+    drawTarget(t, isHit);
+  }
+  drawAimPreview();
+  drawTrail();
+  drawProjectile();
+  drawParticles(ctx);
+  drawFloatingTexts(ctx);
+  drawShotsIndicator();
+}
+
+let lastTime = 0;
+function gameLoop(timestamp) {
+  if (lastTime === 0) lastTime = timestamp;
+  const rawDt = (timestamp - lastTime) / 1000;
+  lastTime = timestamp;
+  const dt = Math.min(rawDt, 0.05); // cap to avoid spiral-of-death
+  const steps = Math.max(1, Math.round(dt / PHYSICS_DT));
+  for (let i = 0; i < steps; i++) {
+    if (state.isFlying && state.projectile && state.projectile.alive) {
+      simulateStep(state.projectile, PHYSICS_DT);
+      if (i % 4 === 0 || i === steps - 1) {
+        state.trail.push({ x: state.projectile.x, y: state.projectile.y });
+        if (state.trail.length > MAX_TRAIL) state.trail.shift();
+      }
+      const result = checkCollisions(state.projectile);
+      if (result) {
+        onProjectileHit(result);
+        break;
+      }
+    }
+    updateParticles(PHYSICS_DT);
+    updateFloatingTexts(PHYSICS_DT);
+  }
+  render();
+  requestAnimationFrame(gameLoop);
+}
+
+// ==================== 事件处理 ====================
+angleSlider.addEventListener('input', () => {
+  state.angle = parseInt(angleSlider.value);
+  angleVal.textContent = `${state.angle}°`;
+});
+
+powerSlider.addEventListener('input', () => {
+  state.power = parseInt(powerSlider.value);
+  powerVal.textContent = `${state.power}%`;
+});
+
+fireBtn.addEventListener('click', fire);
+
+document.addEventListener('keydown', (e) => {
+  if (state.levelDone) return;
+  switch (e.key) {
+    case 'ArrowLeft':
+      state.angle = clamp(state.angle - 1, 10, 80);
+      angleSlider.value = state.angle;
+      angleVal.textContent = `${state.angle}°`;
+      break;
+    case 'ArrowRight':
+      state.angle = clamp(state.angle + 1, 10, 80);
+      angleSlider.value = state.angle;
+      angleVal.textContent = `${state.angle}°`;
+      break;
+    case 'ArrowUp':
+      state.power = clamp(state.power + 5, 30, 100);
+      powerSlider.value = state.power;
+      powerVal.textContent = `${state.power}%`;
+      break;
+    case 'ArrowDown':
+      state.power = clamp(state.power - 5, 30, 100);
+      powerSlider.value = state.power;
+      powerVal.textContent = `${state.power}%`;
+      break;
+    case ' ':
+      e.preventDefault();
+      fire();
+      break;
+    case 'r':
+    case 'R':
+      retryLevel();
+      break;
+  }
+});
+
+// ==================== 启动 ====================
+function init() {
+  state.starsCollected = new Array(LEVELS.length).fill(0);
+  state.totalScore = 0;
+  loadLevel(0);
+  showOverlay(`
+    <h2>🚀 弹道大师</h2>
+    <div style="font-size:14px;color:#aab;margin:6px 0;">物理弹道模拟游戏</div>
+    <div style="font-size:12px;color:#888;margin:8px 0;line-height:1.6;">
+      调整发射角度和力度，命中所有目标！<br>
+      探索最优弹道，获得三星评价 ⭐⭐⭐<br>
+      面对风力、障碍和空气阻力的挑战
+    </div>
+    <button class="btn-start" onclick="startGame()">开始游戏</button>
+  `);
+}
+
+function startGame() {
+  hideOverlay();
+  loadLevel(0);
+}
+
+init();
+gameLoop();
+verifyAllLevels();
+</script>
+</body>
+</html>
